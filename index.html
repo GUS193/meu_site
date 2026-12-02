@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>O Segredo da Floresta Antiga</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Courier New', monospace; }
+        body {
+            background: #1a1c2c;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        h1 {
+            color: #ffd579;
+            font-size: 24px;
+            margin-bottom: 10px;
+            text-shadow: 3px 3px #5d275d;
+        }
+        #gameCanvas {
+            border: 4px solid #5d275d;
+            background: #3a4466;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+        .controls {
+            margin-top: 15px;
+            color: #bfd3e8;
+            text-align: center;
+            font-size: 14px;
+            line-height: 1.8;
+        }
+        .dialog-box {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #1a1c2c;
+            border: 3px solid #ffd579;
+            padding: 15px;
+            color: #ffffff;
+            width: 520px;
+            max-width: 90%;
+            font-size: 15px;
+            line-height: 1.5;
+            display: none;
+            border-radius: 4px;
+        }
+        .instructions {
+            background: #2c3155;
+            padding: 12px 20px;
+            border-radius: 6px;
+            margin-top: 15px;
+            color: #a8b8d8;
+            font-size: 13px;
+            max-width: 600px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <h1>🌲 O Segredo da Floresta Antiga 🌲</h1>
+    <div style="position: relative;">
+        <canvas id="gameCanvas" width="640" height="400"></canvas>
+        <div id="dialogBox" class="dialog-box">
+            <span id="dialogText"></span>
+            <br><small style="color:#ffd579">Pressione ESPAÇO para continuar...</small>
+        </div>
+    </div>
+    <div class="controls">
+        <p>⬆⬇⬅➡ ou WASD para mover | ESPAÇO para interagir</p>
+    </div>
+    <div class="instructions">
+        <strong>História:</strong> Você chega à Floresta Antiga em busca do paradeiro de seu avô, um guardião que desapareceu há dias. Explore, colete itens e desvende o mistério!
+    </div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const dialogBox = document.getElementById('dialogBox');
+const dialogText = document.getElementById('dialogText');
+
+// Cores estilo Pixel Art
+const CORES = {
+    fundo: '#3a4466',
+    grama: '#2b6727',
+    arvore: '#3c1f0f',
+    copa: '#225b1b',
+    jogador: '#eec98b',
+    roupa: '#4a7a96',
+    chave: '#ffd500',
+    porta: '#6b3c19',
+    texto: '#ffffff',
+    rochas: '#566c86',
+    flor: '#d14d5c'
+};
+
+// Variáveis do jogo
+const TAM_BLOCO = 32;
+let jogador = { x: 80, y: 280, largura: 24, altura: 28, velocidade: 3, direcao: 'baixo' };
+let teclas = {};
+let itensColetados = { chave: false, pergaminho: false };
+let portaAberta = false;
+let dialogoAtivo = false;
+let dialogos = [];
+let indiceDialogo = 0;
+let cenaFinal = false;
+
+// Mapa do mundo: 0 = vazio, 1 = grama, 2 = árvore, 3 = rocha, 4 = porta fechada, 5 = porta aberta
+let mapa = [];
+function inicializarMapa() {
+    mapa = [];
+    for (let y = 0; y < 12; y++) {
+        mapa[y] = [];
+        for (let x = 0; x < 20; x++) {
+            if (y === 0 || y === 11 || x === 0 || x === 19) mapa[y][x] = 2;
+            else mapa[y][x] = 1;
+        }
+    }
+    // Árvores internas
+    mapa[2][5] = 2; mapa[2][6] = 2; mapa[3][5] = 2;
+    mapa[2][12] = 2; mapa[3][12] = 2; mapa[2][13] = 2;
+    mapa[7][4] = 2; mapa[8][4] = 2;
+    mapa[6][15] = 2; mapa[7][15] = 2; mapa[7][16] = 2;
+    // Rochas
+    mapa[5][9] = 3; mapa[5][10] = 3; mapa[8][12] = 3;
+    // Porta
+    mapa[3][17] = 4;
+}
+
+// Itens no cenário
+let itens = [
+    { tipo: 'chave', x: 10 * TAM_BLOCO, y: 8 * TAM_BLOCO, coletado: false },
+    { tipo: 'pergaminho', x: 5 * TAM_BLOCO, y: 3 * TAM_BLOCO, coletado: false }
+];
+
+// Diálogos do jogo
+const falaInicio = [
+    "Bem-vindo à Floresta Antiga...",
+    "Seu avô veio até aqui e nunca mais voltou.",
+    "Procure pela chave dourada e entre na cabana ao leste.",
+    "Caminhe com cuidado — segredos espreitam entre as árvores."
+];
+
+const falaChave = [
+    "🔑 Você encontrou a Chave Dourada!",
+    "Agora você pode abrir a porta da cabana."
+];
+
+const falaPergaminho = [
+    "📜 Encontrou um pergaminho antigo...",
+    "\"Quem abrir esta porta descobrirá a verdade sobre tudo o que procuramos. O saber é a única herança que não pode ser roubada.\" — Seu Avô"
+];
+
+const falaPortaFechada = [
+    "A porta está trancada. Você precisa de uma chave para abri-la."
+];
+
+const falaPortaAberta = [
+    "🚪 Você abre a porta com cuidado...",
+    "Lá dentro, há uma mesa cheia de livros e uma carta sobre ela.",
+    "\"Meu querido neto/neta, se você está lendo isto, significa que cumpri minha missão. Esta floresta guarda saberes antigos — agora eles são seus. Eu viajei para proteger segredos maiores, mas um dia nos reencontraremos.\"",
+    "✨ Fim — O mistério revelado ✨"
+];
+
+// Funções de diálogo
+function iniciarDialogo(falas) {
+    dialogos = falas;
+    indiceDialogo = 0;
+    dialogoAtivo = true;
+    mostrarFala();
+}
+
+function mostrarFala() {
+    dialogText.textContent = dialogos[indiceDialogo];
+    dialogBox.style.display = 'block';
+}
+
+function proximaFala() {
+    indiceDialogo++;
+    if (indiceDialogo >= dialogos.length) {
+        dialogoAtivo = false;
+        dialogBox.style.display = 'none';
+        if (cenaFinal) setTimeout(() => alert("🎉 Parabéns! Você completou o jogo!\nObrigado por jogar!"), 500);
+    } else {
+        mostrarFala();
+    }
+}
+
+// Desenhar o mapa
+function desenharMapa() {
+    for (let y = 0; y < mapa.length; y++) {
+        for (let x = 0; x < mapa[y].length; x++) {
+            let bloco = mapa[y][x];
+            let px = x * TAM_BLOCO;
+            let py = y * TAM_BLOCO;
+            
+            ctx.fillStyle = CORES.grama;
+            ctx.fillRect(px, py, TAM_BLOCO, TAM_BLOCO);
+            
+            if (bloco === 2) {
+                ctx.fillStyle = CORES.arvore;
+                ctx.fillRect(px + 10, py + 14, 12, 18);
+                ctx.fillStyle = CORES.copa;
+                ctx.beginPath();
+                ctx.arc(px + 16, py + 10, 14, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (bloco === 3) {
+                ctx.fillStyle = CORES.rochas;
+                ctx.beginPath();
+                ctx.ellipse(px + 16, py + 20, 14, 10, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#7a8ea8';
+                ctx.beginPath();
+                ctx.ellipse(px + 12, py + 16, 6, 4, -0.3, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (bloco === 4) {
+                ctx.fillStyle = CORES.porta;
+                ctx.fillRect(px + 4, py, 24, 32);
+                ctx.fillStyle = CORES.chave;
+                ctx.beginPath();
+                ctx.arc(px + 22, py + 18, 3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#4a2a10';
+                ctx.fillRect(px + 6, py + 2, 20, 28);
+            } else if (bloco === 5) {
+                ctx.fillStyle = '#403020';
+                ctx.fillRect(px + 4, py, 24, 32);
+                ctx.fillStyle = '#2a1a0a';
+                ctx.fillRect(px + 8, py + 4, 16, 26);
+            }
+            
+            // Detalhes de flor aleatória
+            if (bloco === 1 && Math.random() < 0.03) {
+                ctx.fillStyle = CORES.flor;
+                ctx.fillRect(px + 14, py + 12, 4, 4);
+            }
+        }
+    }
+}
+
+// Desenhar itens
+function desenharItens() {
+    itens.forEach(item => {
+        if (item.coletado) return;
+        if (item.tipo === 'chave') {
+            ctx.fillStyle = CORES.chave;
+            ctx.beginPath();
+            ctx.arc(item.x + 8, item.y + 6, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillRect(item.x + 6, item.y + 10, 4, 12);
+            ctx.fillRect(item.x + 10, item.y + 16, 6, 3);
+            ctx.fillRect(item.x + 10, item.y + 12, 4, 3);
+            // Brilho
+            ctx.fillStyle = 'rgba(255,255,255,0.4)';
+            ctx.beginPath();
+            ctx.arc(item.x + 5, item.y + 3, 2, 0, Math.PI * 2);
+            ctx.fill();
+        } else if (item.tipo === 'pergaminho') {
+            ctx.fillStyle = '#e8d4b9';
+            ctx.fillRect(item.x, item.y + 4, 16, 20);
+            ctx.fillStyle = '#b99a77';
+            ctx.fillRect(item.x - 2, item.y + 2, 20, 4);
+            ctx.fillRect(item.x - 2, item.y + 22, 20, 4);
+            ctx.fillStyle = '#5c4a36';
+            ctx.fillRect(item.x + 3, item.y + 9, 10, 1);
+            ctx.fillRect(item.x + 3, item.y + 13, 8, 1);
+            ctx.fillRect(item.x + 3, item.y + 17, 9, 1);
+        }
+    });
+}
+
+// Desenhar jogador
+function desenharJogador() {
+    // Corpo
+    ctx.fillStyle = CORES.roupa;
+    ctx.fillRect(jogador.x + 4, jogador.y + 12, 16, 14);
+    // Cabeça
+    ctx.fillStyle = CORES.jogador;
+    ctx.fillRect(jogador.x + 6, jogador.y + 2, 12, 12);
+    // Cabelo
+    ctx.fillStyle = '#5c3c1e';
+    ctx.fillRect(jogador.x + 6, jogador.y, 12, 5);
+    // Olhos
+    ctx.fillStyle = '#000';
+    if (jogador.direcao === 'esquerda') {
+        ctx.fillRect(jogador.x + 7, jogador.y + 6, 2, 2);
+    } else if (jogador.direcao === 'direita') {
+        ctx.fillRect(jogador.x + 15, jogador.y + 6, 2, 2);
+    } else {
+        ctx.fillRect(jogador.x + 8, jogador.y + 6, 2, 2);
+        ctx.fillRect(jogador.x + 14, jogador.y + 6, 2, 2);
+    }
+    // Pernas
+    ctx.fillStyle = '#3c4f6b';
+    ctx.fillRect(jogador.x + 6, jogador.y + 26, 5, 4);
+    ctx.fillRect(jogador.x + 13, jogador.y + 26, 5, 4);
+}
+
+// Verificar colisão
+function verificarColisao(novoX, novoY) {
+    let blocoX = Math.floor((novoX + jogador.largura/2) / TAM_BLOCO);
+    let blocoY = Math.floor((novoY + jogador.altura/2) / TAM_BLOCO);
+    
+    if (blocoX < 0 || blocoX >= 20 || blocoY < 0 || blocoY >= 12) return true;
+    let bloco = mapa[blocoY][blocoX];
+    return bloco === 2 || bloco === 3 || bloco === 4;
+}
+
+// Verificar interação com itens e objetos
+function verificarInteracao() {
+    itens.forEach(item => {
+        if (!item.coletado &&
+            Math.abs(jogador.x - item.x) < 30 &&
+            Math.abs(jogador.y - item.y) < 30) {
+            item.coletado = true;
+            if (item.tipo === 'chave') {
+                itensColetados.chave = true;
+                iniciarDialogo(falaChave);
+            } else if (item.tipo === 'pergaminho') {
+                itensColetados.pergaminho = true;
+                iniciarDialogo(falaPergaminho);
+            }
+        }
+    });
+    
+    // Verificar porta
+    let portaX = 17, portaY = 3;
+    let px = portaX * TAM_BLOCO;
+    let py = portaY * TAM_BLOCO;
+    if (Math.abs(jogador.x - px) < 40 && Math.abs(jogador.y - py) < 40) {
+        if (!portaAberta) {
+            if (itensColetados.chave) {
+                portaAberta = true;
+                mapa[portaY][portaX] = 5;
+                cenaFinal = true;
+                iniciarDialogo(falaPortaAberta);
+            } else {
+                iniciarDialogo(falaPortaFechada);
+            }
+        }
+    }
+}
+
+// Atualizar posição
+function atualizar() {
+    if (dialogoAtivo) return;
+    
+    let novoX = jogador.x;
+    let novoY = jogador.y;
+    
+    if (teclas['ArrowUp'] || teclas['KeyW']) {
+        novoY -= jogador.velocidade;
+        jogador.direcao = 'cima';
+    }
+    if (teclas['ArrowDown'] || teclas['KeyS']) {
+        novoY += jogador.velocidade;
+        jogador.direcao = 'baixo';
+    }
+    if (teclas['ArrowLeft'] || teclas['KeyA']) {
+        novoX -= jogador.velocidade;
+        jogador.direcao = 'esquerda';
+    }
+    if (teclas['ArrowRight'] || teclas['KeyD']) {
+        novoX += jogador.velocidade;
+        jogador.direcao = 'direita';
+    }
+    
+    if (!verificarColisao(novoX, jogador.y)) jogador.x = novoX;
+    if (!verificarColisao(jogador.x, novoY)) jogador.y = novoY;
+}
+
+// Loop principal
+function loop() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    desenharMapa();
+    desenharItens();
+    desenharJogador();
+    atualizar();
+    requestAnimationFrame(loop);
+}
+
+// Eventos de teclado
+document.addEventListener('keydown', (e) => {
+    teclas[e.code] = true;
+    if (e.code === 'Space') {
+        e.preventDefault();
+        if (dialogoAtivo) proximaFala();
+        else verificarInteracao();
+    }
+});
+document.addEventListener('keyup', (e) => {
+    teclas[e.code] = false;
+});
+
+// Iniciar jogo
+inicializarMapa();
+setTimeout(() => iniciarDialogo(falaInicio), 300);
+loop();
+
+</script>
+</body>
+</html>
